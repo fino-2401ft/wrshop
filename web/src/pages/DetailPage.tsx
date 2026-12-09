@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
 import { CategoryHeading, categoryPageTitle } from '../components/CategoryHeading';
 import { Seo } from '../components/Seo';
@@ -15,10 +15,20 @@ export function DetailPage() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
   const query = useQuery({
     queryKey: ['account', code],
     queryFn: () => api<AccountDetail>(`/api/accounts/${code}`),
   });
+
+  // Link "Mua acc" từ bot Discord: /acc/<mã>?mua=1 -> mở luôn hộp thoại mua nếu acc còn bán
+  useEffect(() => {
+    if (searchParams.get('mua') !== '1' || !query.data) return;
+    if (query.data.status === 'AVAILABLE') setOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('mua');
+    setSearchParams(next, { replace: true });
+  }, [query.data, searchParams, setSearchParams]);
   const checkout = useMutation({
     mutationFn: (input: { account: AccountDetail; buyerName: string; phone: string; email: string }) =>
       api<{ code: string }>('/api/payments/checkout', {

@@ -31,6 +31,8 @@ export type AccountImage = {
   url: string;
   sortOrder: number;
   isCover: boolean;
+  /** Ảnh có hiện trên tin bán acc của bot Discord không (mặc định có). */
+  showOnDiscord?: boolean;
 };
 
 export type AccountDetail = AccountCard & {

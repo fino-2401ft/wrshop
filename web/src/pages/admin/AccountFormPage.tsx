@@ -89,6 +89,8 @@ export function AccountFormPage() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [galleryFiles, setGalleryFiles] = useState<File[]>([]);
+  // Ảnh chờ tải lên mà admin bỏ tick "Discord" (đánh dấu sau khi tải lên xong)
+  const [discordOff, setDiscordOff] = useState<Set<File>>(() => new Set());
   const categories = useQuery({
     queryKey: ['shop-categories'],
     queryFn: () => api<ShopCategory[]>('/api/accounts/categories'),
@@ -161,7 +163,17 @@ export function AccountFormPage() {
         : await api<AdminAccount>(`/api/admin/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(body) }, true);
       if (isNew) {
         if (coverFile) await uploadFiles(saved.id, [coverFile], 'cover');
-        if (galleryFiles.length) await uploadFiles(saved.id, galleryFiles, 'gallery');
+        if (galleryFiles.length) {
+          const uploaded = await uploadFiles(saved.id, galleryFiles, 'gallery');
+          // Ảnh acc tạo theo đúng thứ tự galleryFiles -> map theo vị trí để tắt "Discord"
+          const gallery = uploaded.images
+            .filter((image) => !image.isCover)
+            .sort((a, b) => a.sortOrder - b.sortOrder);
+          for (const [index, file] of galleryFiles.entries()) {
+            const image = gallery[index];
+            if (image && discordOff.has(file)) await setImageDiscord(saved.id, image.id, false);
+          }
+        }
       }
       return saved;
     },
@@ -199,7 +211,26 @@ export function AccountFormPage() {
   async function uploadFiles(accountId: string, files: File[], kind: 'cover' | 'gallery') {
     const data = new FormData();
     files.forEach((file) => data.append('files', file));
-    await api(`/api/admin/accounts/${accountId}/images?kind=${kind}`, { method: 'POST', body: data }, true);
+    return api<AdminAccount>(`/api/admin/accounts/${accountId}/images?kind=${kind}`, { method: 'POST', body: data }, true);
+  }
+
+  async function setImageDiscord(accountId: string, imageId: string, show: boolean) {
+    await api(
+      `/api/admin/accounts/${accountId}/images/${imageId}/discord`,
+      { method: 'PATCH', body: JSON.stringify({ show }) },
+      true,
+    );
+  }
+
+  async function toggleDiscord(imageId: string, show: boolean) {
+    if (!id || isNew) return;
+    try {
+      await setImageDiscord(id, imageId, show);
+      setError('');
+      await client.invalidateQueries({ queryKey: ['admin-account', id] });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không lưu được lựa chọn ảnh Discord');
+    }
   }
 
   async function upload(files: FileList | null, kind: 'cover' | 'gallery') {
@@ -342,10 +373,19 @@ export function AccountFormPage() {
             />
             <PendingImages
               title="Ảnh acc"
-              hint="Các ảnh hồ sơ xếp dọc trong trang chi tiết. Có thể chọn nhiều ảnh. Tối đa 20 ảnh."
+              hint="Các ảnh hồ sơ xếp dọc trong trang chi tiết. Có thể chọn nhiều ảnh. Tối đa 20 ảnh. Tick ô Discord = ảnh hiện trên tin bán acc của bot Discord."
               files={galleryFiles}
               multiple
               buttonLabel="Thêm ảnh acc"
+              discordOff={discordOff}
+              onToggleDiscord={(file, show) =>
+                setDiscordOff((current) => {
+                  const next = new Set(current);
+                  if (show) next.delete(file);
+                  else next.add(file);
+                  return next;
+                })
+              }
               onPick={(files) =>
                 setGalleryFiles((current) => [...current, ...files].slice(0, 20))
               }
@@ -376,8 +416,9 @@ export function AccountFormPage() {
               />
               <ImagePanel
                 title="Ảnh acc"
-                hint="Các ảnh hồ sơ xếp dọc trong trang chi tiết. Kéo hoặc dùng nút để đổi thứ tự. Tối đa 20 ảnh."
+                hint="Các ảnh hồ sơ xếp dọc trong trang chi tiết. Kéo hoặc dùng nút để đổi thứ tự. Tối đa 20 ảnh. Tick ô Discord = ảnh hiện trên tin bán acc của bot Discord."
                 images={account.data.images.filter((image) => !image.isCover)}
+                onToggleDiscord={toggleDiscord}
                 multiple
                 buttonLabel="Thêm ảnh acc"
                 dragId={dragId}
@@ -752,6 +793,8 @@ function PendingImages({
   onPick,
   onRemove,
   onMove,
+  discordOff,
+  onToggleDiscord,
 }: {
   title: string;
   hint: string;
@@ -761,6 +804,8 @@ function PendingImages({
   onPick: (files: File[]) => void;
   onRemove: (index: number) => void;
   onMove: (index: number, direction: -1 | 1) => void;
+  discordOff?: Set<File>;
+  onToggleDiscord?: (file: File, show: boolean) => void;
 }) {
   const previews = useObjectUrls(files);
   return (
@@ -787,6 +832,12 @@ function PendingImages({
           <div key={url} className="flex items-center gap-3 rounded-xl border border-white/10 p-2">
             <img src={url} alt="" className="h-16 w-28 rounded-lg object-cover" />
             <p className="text-sm font-medium">{multiple ? `Ảnh ${index + 1}` : 'Ảnh bìa'}</p>
+            {onToggleDiscord && files[index] && (
+              <DiscordCheckbox
+                checked={!discordOff?.has(files[index])}
+                onChange={(show) => onToggleDiscord(files[index], show)}
+              />
+            )}
             <div className="ml-auto flex gap-2 text-sm">
               {multiple && (
                 <>
@@ -810,6 +861,25 @@ function PendingImages({
   );
 }
 
+/** Ô tick: ảnh có hiện trên tin bán acc của bot Discord không. */
+function DiscordCheckbox({ checked, onChange }: { checked: boolean; onChange: (show: boolean) => void }) {
+  return (
+    <label
+      className="flex cursor-pointer select-none items-center gap-1.5 rounded-full border border-[#5865F2]/60 px-2.5 py-1 text-xs text-[#c7cbff]"
+      title="Hiện ảnh này trên tin bán acc của bot Discord"
+      onMouseDown={(event) => event.stopPropagation()}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 accent-[#5865F2]"
+      />
+      Discord
+    </label>
+  );
+}
+
 function ImagePanel({
   title,
   hint,
@@ -822,10 +892,12 @@ function ImagePanel({
   onMove,
   onUpload,
   onDelete,
+  onToggleDiscord,
 }: {
   title: string;
   hint: string;
   images: AccountImage[];
+  onToggleDiscord?: (id: string, show: boolean) => void;
   multiple: boolean;
   buttonLabel: string;
   dragId?: string | null;
@@ -875,6 +947,12 @@ function ImagePanel({
           >
             <img src={image.url} alt="" className="h-16 w-28 rounded-lg object-cover" />
             <p className="text-sm font-medium">{multiple ? `Ảnh ${index + 1}` : 'Ảnh bìa'}</p>
+            {onToggleDiscord && (
+              <DiscordCheckbox
+                checked={image.showOnDiscord !== false}
+                onChange={(show) => onToggleDiscord(image.id, show)}
+              />
+            )}
             <div className="ml-auto flex gap-2 text-sm">
               {onMove && (
                 <>
