@@ -42,9 +42,15 @@ type FormState = {
   profit: string;
   consignment: boolean;
   isHot: boolean;
+  supportsInstallment: boolean;
   dueAt: string;
   specs: Required<AccountSpecs>;
 };
+
+/** Mặc định giống luật cũ của bot Discord: giá trên 1 triệu thì hỗ trợ góp. */
+function defaultInstallment(price: number) {
+  return price > 1_000_000;
+}
 
 const EMPTY: FormState = {
   publicCode: '',
@@ -62,6 +68,7 @@ const EMPTY: FormState = {
   profit: '',
   consignment: false,
   isHot: false,
+  supportsInstallment: false,
   dueAt: '',
   specs: EMPTY_SPECS,
 };
@@ -84,6 +91,8 @@ export function AccountFormPage() {
   const client = useQueryClient();
   const [form, setForm] = useState<FormState>(EMPTY);
   const profitManual = useRef(false);
+  // Acc mới: ô "Hỗ trợ góp?" tự theo giá cho tới khi admin tự bấm.
+  const installmentManual = useRef(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
@@ -109,6 +118,7 @@ export function AccountFormPage() {
     const auto = account.data.price - (account.data.cost ?? 0);
     const stored = account.data.profit ?? auto;
     profitManual.current = stored !== auto;
+    installmentManual.current = true;
     setForm({
       publicCode: String(account.data.publicCode),
       category: categoryCodeForPrice(account.data.price),
@@ -125,6 +135,7 @@ export function AccountFormPage() {
       profit: String(stored),
       consignment: account.data.consignment ?? false,
       isHot: account.data.isHot ?? false,
+      supportsInstallment: account.data.supportsInstallment ?? defaultInstallment(account.data.price),
       dueAt: account.data.dueAt ? toInputDate(account.data.dueAt) : '',
       specs: { ...EMPTY_SPECS, ...account.data.specs },
     });
@@ -155,6 +166,7 @@ export function AccountFormPage() {
         profit: Number(form.profit || 0),
         consignment: form.consignment,
         isHot: form.isHot,
+        supportsInstallment: form.supportsInstallment,
         dueAt: form.status === 'RESERVED' ? form.dueAt : undefined,
         specs: form.specs,
       };
@@ -327,7 +339,10 @@ export function AccountFormPage() {
         return next;
       }
       const price = Number(next.price || 0);
-      if (field === 'price' && Number.isFinite(price)) next.category = categoryCodeForPrice(price);
+      if (field === 'price' && Number.isFinite(price)) {
+        next.category = categoryCodeForPrice(price);
+        if (!installmentManual.current) next.supportsInstallment = defaultInstallment(price);
+      }
       if (!profitManual.current) {
         const cost = Number(next.cost || 0);
         if (Number.isFinite(price) && Number.isFinite(cost)) next.profit = String(Math.trunc(price - cost));
@@ -533,6 +548,19 @@ export function AccountFormPage() {
             />
             Hot Account?
             <span className="font-normal text-amber-200/70">(khung vàng nổi bật trên web)</span>
+          </label>
+          <label className="flex items-center gap-2 text-sm text-[#f8eef4]">
+            <input
+              type="checkbox"
+              checked={form.supportsInstallment}
+              onChange={(event) => {
+                installmentManual.current = true;
+                setForm({ ...form, supportsInstallment: event.target.checked });
+              }}
+              className="h-4 w-4 accent-[#db2777]"
+            />
+            Hỗ trợ góp?
+            <span className="text-slate-400">(hiện dòng góp trên Discord)</span>
           </label>
         </div>
         <label className="text-sm">

@@ -22,6 +22,8 @@ export type AccountCard = {
   specs: AccountSpecs;
   status: AccountStatus;
   isHot?: boolean;
+  /** Hỗ trợ góp (hiện dòng góp trên Discord). */
+  supportsInstallment?: boolean;
   coverUrl: string | null;
   createdAt: string;
 };
