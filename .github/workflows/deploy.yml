@@ -1,8 +1,11 @@
 name: Deploy
 
+# Chay tren runner self-hosted dat ngay tren VPS (label: furywr).
+# Stack production: /home/dev/furywr/docker-compose.yml, build frontend tu /home/dev/wrshop/web.
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: deploy-wrshop
@@ -10,17 +13,37 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: [self-hosted, wrshop-fe]
+    runs-on: [self-hosted, furywr]
     timeout-minutes: 30
     steps:
-      - name: Build and restart frontend
+      - name: Pull code
         run: |
           set -euo pipefail
           cd /home/dev/wrshop
           git fetch origin main
-          git reset --hard origin/main
-          cd web
-          npm ci
-          npm run build
-          sudo /usr/bin/systemctl restart wrshop-fe
-          sudo /usr/bin/systemctl is-active --quiet wrshop-fe
+          # Chi fast-forward: neu VPS co commit/sua tay khac main thi dung lai, khong ghi de.
+          git merge --ff-only origin/main
+          git log --oneline -1
+
+      - name: Build and restart
+        run: |
+          set -euo pipefail
+          cd /home/dev/furywr
+          # Khoa chung voi deploy backend de 2 repo khong build/up cung luc.
+          exec 9>/tmp/furywr-deploy.lock
+          flock 9
+          docker compose build frontend
+          docker compose up -d frontend
+
+      - name: Health check
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:5173/; then
+              echo "Frontend OK"
+              exit 0
+            fi
+            sleep 2
+          done
+          cd /home/dev/furywr && docker compose logs frontend --tail 50
+          exit 1
