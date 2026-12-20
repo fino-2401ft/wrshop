@@ -88,6 +88,8 @@ export function AccountFormPage() {
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
   const location = useLocation();
+  // Bộ lọc của danh sách acc lúc bấm vào đây (vd "?status=SOLD&page=2"), để nút ‹ quay về đúng chỗ.
+  const [listSearch] = useState(() => (location.state as { listSearch?: string } | null)?.listSearch ?? '');
   const client = useQueryClient();
   const [form, setForm] = useState<FormState>(EMPTY);
   const profitManual = useRef(false);
@@ -145,8 +147,8 @@ export function AccountFormPage() {
     const notice = (location.state as { notice?: string } | null)?.notice;
     if (!notice) return;
     setMessage(notice);
-    navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, navigate]);
+    navigate(location.pathname, { replace: true, state: { listSearch } });
+  }, [location.pathname, location.state, navigate, listSearch]);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -194,7 +196,7 @@ export function AccountFormPage() {
       setMessage('Đã lưu acc');
       await client.invalidateQueries({ queryKey: ['admin-accounts'] });
       await client.invalidateQueries({ queryKey: ['admin-orders'] });
-      if (isNew) navigate(`/admin/accounts/${saved.id}`);
+      if (isNew) navigate(`/admin/accounts/${saved.id}`, { state: { listSearch } });
       else await client.invalidateQueries({ queryKey: ['admin-account', id] });
     },
     onError: (err: Error) => {
@@ -211,7 +213,7 @@ export function AccountFormPage() {
       await client.invalidateQueries({ queryKey: ['admin-accounts'] });
       await client.invalidateQueries({ queryKey: ['admin-orders'] });
       navigate(`/admin/accounts/${saved.id}`, {
-        state: { notice: `Đã thu lại. Đây là acc mới #${saved.publicCode}. Doanh thu và lợi nhuận tháng bán ghi bằng số tiền đã góp.` },
+        state: { listSearch, notice: `Đã thu lại. Đây là acc mới #${saved.publicCode}. Doanh thu và lợi nhuận tháng bán ghi bằng số tiền đã góp.` },
       });
     },
     onError: (err: Error) => {
@@ -361,7 +363,7 @@ export function AccountFormPage() {
     <div>
       <div className="flex items-center gap-3">
         <Link
-          to="/admin"
+          to={`/admin${listSearch}`}
           aria-label="Quay lại"
           className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#f472b6] text-lg leading-none text-[#f9a8d4] shadow-[0_0_14px_rgba(244,114,182,0.35)] hover:bg-[#f472b6]/15"
         >

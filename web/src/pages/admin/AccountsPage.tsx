@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
 import { AccountCard, AccountStatus, CATEGORIES, STATUS_LABEL, ShopCategory, categoryMeta, formatPrice } from '../../types';
 import { SecretValue } from '../../components/SecretValue';
@@ -10,14 +10,41 @@ type ListResponse = { items: Row[]; total: number; page: number; pageSize: numbe
 
 export function AccountsPage() {
   const client = useQueryClient();
-  const [category, setCategory] = useState('');
-  const [status, setStatus] = useState('');
-  const [code, setCode] = useState('');
-  const [page, setPage] = useState(1);
-  const [applied, setApplied] = useState({ category: '', status: '', code: '' });
+  const location = useLocation();
+  // Bộ lọc + trang nằm trên URL (?category=&status=&code=&page=) để back/reload vẫn giữ nguyên.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const applied = {
+    category: searchParams.get('category') ?? '',
+    status: searchParams.get('status') ?? '',
+    code: searchParams.get('code') ?? '',
+  };
+  const page = Math.max(1, Number(searchParams.get('page')) || 1);
+  const [category, setCategory] = useState(applied.category);
+  const [status, setStatus] = useState(applied.status);
+  const [code, setCode] = useState(applied.code);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
   const [removeError, setRemoveError] = useState('');
+
+  // URL đổi (back/forward, bấm menu "Danh sách acc") thì ô lọc hiện đúng bộ lọc đang áp dụng.
+  useEffect(() => {
+    setCategory(applied.category);
+    setStatus(applied.status);
+    setCode(applied.code);
+  }, [applied.category, applied.status, applied.code]);
+
+  function updateSearch(next: { category: string; status: string; code: string; page: number }) {
+    const params = new URLSearchParams();
+    if (next.category) params.set('category', next.category);
+    if (next.status) params.set('status', next.status);
+    if (next.code.trim()) params.set('code', next.code.trim());
+    if (next.page > 1) params.set('page', String(next.page));
+    setSearchParams(params, { replace: true });
+  }
+
+  function setPage(next: number) {
+    updateSearch({ ...applied, page: next });
+  }
 
   const params = new URLSearchParams({ page: String(page) });
   if (applied.category) params.set('category', applied.category);
@@ -94,6 +121,7 @@ export function AccountsPage() {
           </button>
           <Link
             to="/admin/accounts/new"
+            state={{ listSearch: location.search }}
             className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#9d174d] to-[#db2777] px-4 py-2 text-sm font-semibold text-white"
           >
             <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -109,8 +137,7 @@ export function AccountsPage() {
         className="mt-4 flex flex-wrap gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          setPage(1);
-          setApplied({ category, status, code });
+          updateSearch({ category, status, code, page: 1 });
         }}
       >
         <input
@@ -194,6 +221,7 @@ export function AccountsPage() {
                   <td className="px-3 py-2 text-right">
                     <Link
                       to={`/admin/accounts/${item.id}`}
+                      state={{ listSearch: location.search }}
                       aria-label="Sửa"
                       title="Sửa"
                       className="inline-grid h-8 w-8 place-items-center rounded-full text-[#f9a8d4] hover:bg-white/10 hover:text-white"
